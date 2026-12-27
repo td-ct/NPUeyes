@@ -1,5 +1,9 @@
 .vs/
-.vscode/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/settings.json
+!.vscode/tasks.json
 .idea/
 [Bb]uild/
 [Bb]uild[Bb]in/

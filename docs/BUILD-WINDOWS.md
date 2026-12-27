@@ -35,6 +35,41 @@ cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=cl.exe ^
 cmake --build build
 ```
 
+## Visual Studio 2022 und VS Code
+
+### Visual Studio 2022
+
+Setze `OpenVINO_DIR` vor dem Start als Umgebungsvariable und öffne den
+Projektordner über **Datei > Öffnen > Ordner...**. VS 2022 verwendet
+standardmäßig `CMakePresets.json`; wähle `x64-debug-full` oder
+`x64-release-full` sowie das passende Build- und Test-Preset.
+
+Alternativ enthält `CMakeSettings.json` dieselben vier Konfigurationen für
+den klassischen CMake-Einstellungseditor. Dafür unter **Extras > Optionen >
+CMake** die Option **Never use CMake Presets** auswählen und das Projekt neu
+öffnen. Die Full-Konfigurationen übernehmen `OpenVINO_DIR` aus der Umgebung.
+
+### Visual Studio Code
+
+Installiere die empfohlenen Extensions **C/C++** und **CMake Tools** und
+öffne den Projektordner. `OpenVINO_DIR` muss in der Umgebung des
+VS-Code-Prozesses gesetzt sein. Die automatische Konfiguration beim Öffnen
+und bei Änderungen ist bewusst deaktiviert.
+
+Wähle in der CMake-Tools-Leiste für Configure, Build und Test jeweils das
+Preset `x64-debug-full` (oder das entsprechende Release-Preset). Die
+mitgelieferten Tasks unter **Terminal > Task ausführen...** verwenden
+`x64-debug-full` direkt:
+
+- **CMake: configure x64-debug-full**
+- **CMake: build x64-debug-full** (auch als Standard-Build-Task)
+- **CMake: test x64-debug-full** (auch als Standard-Test-Task)
+
+CMake Tools stellt dabei die MSVC-Umgebung bereit. Die beiden
+F5-Konfigurationen bauen vor dem Start und führen den Systemcheck
+beziehungsweise das interaktive Menü aus. Ihr Arbeitsverzeichnis ist
+`out/build/x64-debug-full`, damit die dorthin kopierte `config/` gefunden wird.
+
 ## Nur der portable Kern (ohne OpenVINO, auch unter Linux)
 
 ```bat

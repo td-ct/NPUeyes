@@ -1,0 +1,106 @@
+{
+  "configurations": [
+    {
+      "name": "x64-debug",
+      "generator": "Ninja",
+      "configurationType": "Debug",
+      "inheritEnvironments": [ "msvc_x64_x64" ],
+      "buildRoot": "${projectDir}\\out\\build\\${name}",
+      "installRoot": "${projectDir}\\out\\install\\${name}",
+      "cmakeCommandArgs": "",
+      "buildCommandArgs": "",
+      "ctestCommandArgs": "--output-on-failure",
+      "variables": [
+        {
+          "name": "NPE_BUILD_TESTS",
+          "value": "ON",
+          "type": "BOOL"
+        },
+        {
+          "name": "NPE_WITH_OPENVINO",
+          "value": "OFF",
+          "type": "BOOL"
+        }
+      ]
+    },
+    {
+      "name": "x64-release",
+      "generator": "Ninja",
+      "configurationType": "Release",
+      "inheritEnvironments": [ "msvc_x64_x64" ],
+      "buildRoot": "${projectDir}\\out\\build\\${name}",
+      "installRoot": "${projectDir}\\out\\install\\${name}",
+      "cmakeCommandArgs": "",
+      "buildCommandArgs": "",
+      "ctestCommandArgs": "--output-on-failure",
+      "variables": [
+        {
+          "name": "NPE_BUILD_TESTS",
+          "value": "ON",
+          "type": "BOOL"
+        },
+        {
+          "name": "NPE_WITH_OPENVINO",
+          "value": "OFF",
+          "type": "BOOL"
+        }
+      ]
+    },
+    {
+      "name": "x64-debug-full",
+      "generator": "Ninja",
+      "configurationType": "Debug",
+      "inheritEnvironments": [ "msvc_x64_x64" ],
+      "buildRoot": "${projectDir}\\out\\build\\${name}",
+      "installRoot": "${projectDir}\\out\\install\\${name}",
+      "cmakeCommandArgs": "",
+      "buildCommandArgs": "",
+      "ctestCommandArgs": "--output-on-failure",
+      "variables": [
+        {
+          "name": "NPE_BUILD_TESTS",
+          "value": "ON",
+          "type": "BOOL"
+        },
+        {
+          "name": "NPE_WITH_OPENVINO",
+          "value": "ON",
+          "type": "BOOL"
+        },
+        {
+          "name": "OpenVINO_DIR",
+          "value": "${env.OpenVINO_DIR}",
+          "type": "PATH"
+        }
+      ]
+    },
+    {
+      "name": "x64-release-full",
+      "generator": "Ninja",
+      "configurationType": "Release",
+      "inheritEnvironments": [ "msvc_x64_x64" ],
+      "buildRoot": "${projectDir}\\out\\build\\${name}",
+      "installRoot": "${projectDir}\\out\\install\\${name}",
+      "cmakeCommandArgs": "",
+      "buildCommandArgs": "",
+      "ctestCommandArgs": "--output-on-failure",
+      "variables": [
+        {
+          "name": "NPE_BUILD_TESTS",
+          "value": "ON",
+          "type": "BOOL"
+        },
+        {
+          "name": "NPE_WITH_OPENVINO",
+          "value": "ON",
+          "type": "BOOL"
+        },
+        {
+          "name": "OpenVINO_DIR",
+          "value": "${env.OpenVINO_DIR}",
+          "type": "PATH"
+        }
+      ]
+    }
+  ]
+}

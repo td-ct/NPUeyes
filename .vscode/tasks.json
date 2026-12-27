@@ -1,0 +1,43 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "cmake",
+      "label": "CMake: configure x64-debug-full",
+      "command": "configure",
+      "preset": "x64-debug-full",
+      "problemMatcher": [],
+      "detail": "NPUeyes mit OpenVINO konfigurieren"
+    },
+    {
+      "type": "cmake",
+      "label": "CMake: build x64-debug-full",
+      "command": "build",
+      "preset": "x64-debug-full",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "dependsOn": [
+        "CMake: configure x64-debug-full"
+      ],
+      "problemMatcher": [],
+      "detail": "NPUeyes mit OpenVINO bauen"
+    },
+    {
+      "type": "cmake",
+      "label": "CMake: test x64-debug-full",
+      "command": "test",
+      "preset": "x64-debug-full",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "dependsOn": [
+        "CMake: build x64-debug-full"
+      ],
+      "problemMatcher": [],
+      "detail": "NPUeyes-Tests mit OpenVINO ausführen"
+    }
+  ]
+}

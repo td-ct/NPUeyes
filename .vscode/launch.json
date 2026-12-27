@@ -1,0 +1,31 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "NPUeyes: Systemcheck (x64-debug-full)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/build/x64-debug-full/NPUeyes.exe",
+      "args": [
+        "--check"
+      ],
+      "stopAtEntry": false,
+      "cwd": "${workspaceFolder}/out/build/x64-debug-full",
+      "environment": [],
+      "externalConsole": false,
+      "preLaunchTask": "CMake: build x64-debug-full"
+    },
+    {
+      "name": "NPUeyes: Menü (x64-debug-full)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/build/x64-debug-full/NPUeyes.exe",
+      "args": [],
+      "stopAtEntry": false,
+      "cwd": "${workspaceFolder}/out/build/x64-debug-full",
+      "environment": [],
+      "externalConsole": false,
+      "preLaunchTask": "CMake: build x64-debug-full"
+    }
+  ]
+}

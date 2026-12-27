@@ -31,6 +31,10 @@
   gelaufen ist. Bekannte Risikostellen: Media-Foundation-Aushandlung des
   RGB32-Formats je nach Kameratreiber, OpenVINO-Versionsunterschiede bei
   `get_versions`, Overlay-Fensterverhalten.
+- **Die IDE-Konfigurationen wurden nicht in Visual Studio 2022 oder VS Code
+  ausgeführt.** `CMakeSettings.json` und die Dateien unter `.vscode/` werden
+  als JSON validiert und gegen die vorhandenen CMake-Presets geprüft; der
+  erste IDE-Build bleibt auf dem Zielnotebook zu validieren.
 - **Keine Messung mit echten Modellen und echter Kamera.** Die
   Landmark-Indizes folgen dem MediaPipe-Face-Mesh-Layout; die tatsächlich
   verwendete ONNX-Quelle muss darauf geprüft werden (Ausgabereihenfolge,
