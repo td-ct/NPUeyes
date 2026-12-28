@@ -121,6 +121,7 @@ void CalibrationOverlay::paint(HDC dc) {
         const int endY = centerY - static_cast<int>(arcRadius * cos(angle));
         Pie(dc, centerX - arcRadius, centerY - arcRadius, centerX + arcRadius,
             centerY + arcRadius, centerX, centerY - arcRadius, endX, endY);
+        SelectObject(dc, oldPen);
         DeleteObject(progressPen);
     }
 

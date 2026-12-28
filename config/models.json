@@ -5,12 +5,16 @@
   "faceLandmarks": {
     "path": "../models/face-landmarks.onnx",
     "scale": 0.00392156862745098,
-    "shift": 0.0
+    "shift": 0.0,
+    "rgb": true,
+    "outputUnits": "inputPixels",
+    "confidence": 0.5
   },
   "faceDetection": {
     "path": "../models/face-detection-0200.xml",
     "scale": 1.0,
     "shift": 0.0,
+    "rgb": false,
     "confidence": 0.5,
     "cropMargin": 0.25
   }

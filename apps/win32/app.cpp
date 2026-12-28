@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -26,6 +27,8 @@
 #include "engine.hpp"
 #include "input.hpp"
 #include "overlay.hpp"
+#include "preview.hpp"
+#include "setup.hpp"
 #include "text.hpp"
 
 namespace npe {
@@ -37,6 +40,7 @@ using npe::win::CameraFrame;
 using npe::win::Engine;
 using npe::win::EngineModels;
 using npe::win::EngineResult;
+using npe::win::SetupManager;
 
 std::uint64_t nowMs() {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -63,9 +67,11 @@ void writeTextFile(const fs::path& path, const std::string& content) {
 struct AppOptions {
     fs::path configDir = "config";
     std::string device;
+    std::string installId;
     int cameraWidth = 0;
     int cameraHeight = 0;
     int cameraFps = 0;
+    bool showPreview = false;
 };
 
 struct ModelsConfig {
@@ -116,6 +122,23 @@ ModelsConfig loadModelsConfig(const fs::path& configDir, const AppOptions& optio
         if (landmarks.contains("shift")) {
             config.engine.inputShift = static_cast<float>(landmarks.at("shift").numberValue());
         }
+        if (landmarks.contains("rgb")) {
+            config.engine.inputRgb = landmarks.at("rgb").boolValue();
+        }
+        if (landmarks.contains("outputUnits")) {
+            const std::string units = landmarks.at("outputUnits").stringValue();
+            if (units == "normalized") {
+                config.engine.landmarkOutputUnits = npe::win::LandmarkOutputUnits::Normalized;
+            } else if (units == "inputPixels") {
+                config.engine.landmarkOutputUnits = npe::win::LandmarkOutputUnits::InputPixels;
+            } else {
+                throw std::runtime_error("models.json: unknown landmark outputUnits: " + units);
+            }
+        }
+        if (landmarks.contains("confidence")) {
+            config.engine.landmarkConfidence =
+                static_cast<float>(landmarks.at("confidence").numberValue());
+        }
     } else {
         throw std::runtime_error("models.json: faceLandmarks entry is required");
     }
@@ -130,6 +153,9 @@ ModelsConfig loadModelsConfig(const fs::path& configDir, const AppOptions& optio
         }
         if (detector.contains("shift")) {
             config.engine.detectorShift = static_cast<float>(detector.at("shift").numberValue());
+        }
+        if (detector.contains("rgb")) {
+            config.engine.detectorRgb = detector.at("rgb").boolValue();
         }
         if (detector.contains("confidence")) {
             config.engine.detectorConfidence =
@@ -164,15 +190,31 @@ void validateBindingKeys(const NpeConfig& config) {
     }
 }
 
-int runCheck(const AppOptions& options) {
+int runCheck(const AppOptions& options, SetupManager& setup) {
     std::cout << "NPUeyes Systemcheck\n";
-    std::cout << "  OpenVINO Runtime: " << Engine::openVinoVersion() << "\n";
+    std::vector<std::string> devices;
+    if (setup.canUseRuntime()) {
+        try {
+            std::cout << "  OpenVINO Runtime: " << Engine::openVinoVersion() << " ("
+                      << setup.runtimeSource() << ")\n";
+            devices = Engine::availableDevices();
+        } catch (const std::exception& error) {
+            std::cout << "  OpenVINO Runtime: FEHLER: " << error.what() << "\n";
+        }
+    } else {
+        std::cout << "  OpenVINO Runtime: " << setup.runtimeSource() << "\n";
+    }
     std::cout << "  OpenVINO Geraete:";
-    for (const std::string& device : Engine::availableDevices()) {
+    for (const std::string& device : devices) {
         std::cout << " " << device;
+    }
+    if (devices.empty()) {
+        std::cout << " keine";
     }
     std::cout << "\n";
     std::cout << "  Kameras:\n";
+    Camera cameraRuntime;
+    (void)cameraRuntime;
     for (const std::wstring& name : Camera::listDevices()) {
         std::cout << "    - " << npe::win::wideToUtf8(name) << "\n";
     }
@@ -190,6 +232,7 @@ int runCheck(const AppOptions& options) {
     const CalibrationProfile profile = loadProfile(options.configDir);
     std::cout << "  Kalibrierung: "
               << (profile.valid ? "vorhanden" : "FEHLT (bitte --calibrate ausfuehren)") << "\n";
+    setup.printStatus(std::cout, devices);
     return 0;
 }
 
@@ -281,7 +324,8 @@ bool sampleTarget(Camera& camera, Engine& engine, CalibrationOverlay& overlay,
     return true;
 }
 
-int runCalibration(const AppOptions& options) {
+int runCalibration(const AppOptions& options, SetupManager& setup) {
+    setup.requireRuntime();
     const ModelsConfig models = loadModelsConfig(options.configDir, options);
     NpeConfig config = loadNpeConfig(options.configDir);
     const CalibrationProfile existing = loadProfile(options.configDir);
@@ -354,16 +398,22 @@ bool stopRequested() {
            (GetAsyncKeyState('Q') & 0x8000) != 0;
 }
 
-int runLoop(const AppOptions& options) {
+int runLoop(const AppOptions& options, SetupManager& setup, bool previewEnabled,
+            bool actionsEnabled) {
+    setup.requireRuntime();
     const ModelsConfig models = loadModelsConfig(options.configDir, options);
     NpeConfig config = loadNpeConfig(options.configDir);
-    validateBindingKeys(config);
+    if (actionsEnabled) {
+        validateBindingKeys(config);
+    }
     const CalibrationProfile profile = loadProfile(options.configDir);
-    if (!profile.valid) {
+    if (actionsEnabled && !profile.valid) {
         std::cout << "Keine gueltige Kalibrierung gefunden. Bitte zuerst --calibrate ausfuehren.\n";
         return 1;
     }
-    applyProfile(profile, config.thresholds);
+    if (profile.valid) {
+        applyProfile(profile, config.thresholds);
+    }
 
     Camera camera;
     camera.open(models.cameraWidth, models.cameraHeight, models.cameraFps);
@@ -372,70 +422,108 @@ int runLoop(const AppOptions& options) {
     if (!models.engine.faceDetection.empty()) {
         std::cout << "Detektor-Modell laeuft auf: " << engine.detectorDevice() << "\n";
     }
-    std::cout << "Loop laeuft. Esc oder Q beendet. Maus folgt dem Blick: "
-              << (config.mouseFollowGaze ? "ja" : "nein") << "\n";
+    std::cout << "Loop laeuft. Esc oder Q beendet. Aktionen: "
+              << (actionsEnabled ? "an" : "aus") << ", Maus folgt dem Blick: "
+              << (actionsEnabled && config.mouseFollowGaze ? "ja" : "nein") << "\n";
 
+    std::optional<npe::win::TrackingPreview> preview;
+    if (previewEnabled) {
+        preview.emplace();
+    }
     GestureStateMachine fsm(config.timing);
     DwellConfirm dwell(config.timing);
     OneEuroFilter gazeFilter(1.0, 0.03, 1.0);
 
     std::uint64_t frames = 0;
     std::uint64_t statusAt = nowMs();
+    double currentFps = 0.0;
     while (!stopRequested()) {
+        if (preview && !preview->pumpMessages()) {
+            break;
+        }
         CameraFrame frame;
         if (!camera.read(frame)) {
+            Sleep(1);
             continue;
         }
         npe::win::mirrorHorizontally(frame);
         const std::uint64_t timestamp = nowMs();
         const EngineResult result = engine.infer(frame);
-        if (!result.faceFound) {
+        MimicMetrics metrics;
+        GestureStates states;
+        GazeSample gaze;
+        ScreenPoint filtered;
+        bool hasScreen = false;
+
+        if (result.faceFound) {
+            metrics = computeMimicMetrics(result.landmarks);
+            states = detectGestures(metrics, config.thresholds);
+            if (actionsEnabled) {
+                for (const GestureEvent& event : fsm.update(states, timestamp)) {
+                    const Action* action = config.findAction(event.gesture, event.phase);
+                    if (action == nullptr) {
+                        continue;
+                    }
+                    try {
+                        npe::win::executeAction(*action);
+                        std::cout << "Geste " << gestureName(event.gesture)
+                                  << " -> Aktion ausgeloest\n";
+                    } catch (const std::exception& error) {
+                        std::cout << "Aktion fehlgeschlagen: " << error.what() << "\n";
+                    }
+                }
+            }
+            gaze = estimateGaze(result.landmarks, metrics.rightEar, metrics.leftEar,
+                                config.thresholds.blinkEarRatio, config.thresholds.baselineEar);
+        } else if (actionsEnabled) {
             dwell.reset();
-            continue;
-        }
-        const MimicMetrics metrics = computeMimicMetrics(result.landmarks);
-        const GestureStates states = detectGestures(metrics, config.thresholds);
-        for (const GestureEvent& event : fsm.update(states, timestamp)) {
-            const Action* action = config.findAction(event.gesture, event.phase);
-            if (action == nullptr) {
-                continue;
-            }
-            try {
-                npe::win::executeAction(*action);
-                std::cout << "Geste " << gestureName(event.gesture) << " -> Aktion ausgeloest\n";
-            } catch (const std::exception& error) {
-                std::cout << "Aktion fehlgeschlagen: " << error.what() << "\n";
-            }
         }
 
-        const GazeSample gaze =
-            estimateGaze(result.landmarks, metrics.rightEar, metrics.leftEar,
-                         config.thresholds.blinkEarRatio, config.thresholds.baselineEar);
-        if (gaze.valid) {
+        if (gaze.valid && profile.valid) {
             const ScreenPoint raw = profile.mapping.map(gaze);
-            const ScreenPoint filtered =
-                gazeFilter.update(raw, static_cast<double>(timestamp) / 1000.0);
-            if (config.mouseFollowGaze) {
-                npe::win::moveMouseTo(filtered.x, filtered.y);
+            filtered = gazeFilter.update(raw, static_cast<double>(timestamp) / 1000.0);
+            hasScreen = true;
+            if (actionsEnabled) {
+                if (config.mouseFollowGaze) {
+                    npe::win::moveMouseTo(filtered.x, filtered.y);
+                }
+                const bool anyBlink = states.blinkLeft || states.blinkRight;
+                if (dwell.update(filtered, true, anyBlink, timestamp)) {
+                    npe::win::sendMouseClick("left");
+                    std::cout << "Dwell-Bestaetigung: Linksklick\n";
+                }
             }
-            const bool anyBlink = states.blinkLeft || states.blinkRight;
-            if (dwell.update(filtered, true, anyBlink, timestamp)) {
-                npe::win::sendMouseClick("left");
-                std::cout << "Dwell-Bestaetigung: Linksklick\n";
-            }
-        } else {
+        } else if (actionsEnabled && result.faceFound) {
             dwell.update({}, false, false, timestamp);
         }
 
         ++frames;
         if (timestamp - statusAt >= 2000) {
-            const double fps = static_cast<double>(frames) * 1000.0 /
-                               static_cast<double>(timestamp - statusAt);
-            std::cout << "FPS " << fps << " | EAR L/R " << metrics.leftEar << "/"
+            currentFps = static_cast<double>(frames) * 1000.0 /
+                         static_cast<double>(timestamp - statusAt);
+            std::cout << "FPS " << currentFps << " | EAR L/R " << metrics.leftEar << "/"
                       << metrics.rightEar << " | Mund " << metrics.mouthOpen << " | Brauen "
                       << metrics.browLeft << "/" << metrics.browRight << "\n";
             frames = 0;
             statusAt = timestamp;
+        }
+
+        if (preview) {
+            npe::win::PreviewState state;
+            state.frame = std::move(frame);
+            state.engine = result;
+            state.metrics = metrics;
+            state.gestures = states;
+            state.gaze = gaze;
+            state.screen = filtered;
+            state.hasScreen = hasScreen;
+            state.fps = currentFps;
+            state.device = engine.landmarkDevice();
+            state.actionsEnabled = actionsEnabled;
+            preview->update(std::move(state));
+            if (!preview->pumpMessages()) {
+                break;
+            }
         }
     }
     std::cout << "Beendet.\n";
@@ -448,41 +536,95 @@ void printUsage() {
         "\n"
         "Aufruf:\n"
         "  NPUeyes --check              Systemcheck (Geraete, Kameras, Modelle, Konfiguration)\n"
+        "  NPUeyes --setup              Runtime und Modelle mit Bestaetigung bereitstellen\n"
+        "  NPUeyes --install <id>       Einzelne Enabler-Abhaengigkeit installieren\n"
         "  NPUeyes --calibrate          5-Punkt-Kalibrierung (4 Ecken + Zentrum)\n"
         "  NPUeyes --run                Steuerungs-Loop starten\n"
+        "  NPUeyes --preview            Live-Vorschau ohne Maus-/Hotkey-Aktionen\n"
         "  NPUeyes                      Interaktives Menue\n"
         "\n"
         "Optionen:\n"
         "  --config <verzeichnis>       Konfigurationsverzeichnis (Standard: config)\n"
         "  --device <name>              OpenVINO-Geraet, z.B. NPU oder CPU\n"
+        "  --show-preview               Live-Fenster zusammen mit --run aktivieren\n"
         "  --width/--height/--fps <n>   Kameraaufloesung ueberschreiben\n";
 }
 
-void runMenu(const AppOptions& options) {
+void runEnablerMenu(SetupManager& setup) {
     for (;;) {
-        std::cout << "\nNPUeyes Menue\n"
-                     "  [K] Kalibrierung (5 Punkte)\n"
-                     "  [R] Steuerung starten\n"
-                     "  [C] Systemcheck\n"
-                     "  [Q] Beenden\n"
-                     "> ";
-        char command = 0;
-        if (!(std::cin >> command)) {
+        std::cout << "\nNPUeyes Enabler\n"
+                     "  [1] Gesamt-Setup: Runtime (falls fehlend) und Modelle\n"
+                     "  [2] Nur OpenVINO Runtime bereitstellen\n"
+                     "  [3] Nur Face-Modelle herunterladen\n"
+                     "  [4] VC Redistributable installieren (System, Admin)\n"
+                     "  [5] Intel-NPU-Treiberseite oeffnen\n"
+                     "  [6] Intel-Grafiktreiberseite oeffnen\n"
+                     "  [7] Windows Update oeffnen\n"
+                     "  [0] Zurueck\n"
+                     "> " << std::flush;
+        std::string command;
+        if (!std::getline(std::cin, command)) {
             return;
         }
         try {
-            switch (command) {
+            if (command == "1") setup.installSetupBundle();
+            else if (command == "2") setup.install("openvino-runtime-archive");
+            else if (command == "3") setup.installModels();
+            else if (command == "4") setup.install("vc-redist-x64");
+            else if (command == "5") setup.install("intel-npu-driver");
+            else if (command == "6") setup.install("intel-graphics-driver");
+            else if (command == "7") setup.openUpdate();
+            else if (command == "0" || command == "q" || command == "Q") return;
+            else std::cout << "Unbekannter Befehl.\n";
+        } catch (const std::exception& error) {
+            std::cout << "Fehler: " << error.what() << "\n";
+        }
+    }
+}
+
+void runMenu(const AppOptions& options, SetupManager& setup) {
+    for (;;) {
+        std::cout << "\nNPUeyes Menue\n"
+                     "  [E] Enabler und Setup\n"
+                     "  [K] Kalibrierung (5 Punkte)\n"
+                     "  [V] Live-Vorschau ohne Aktionen\n"
+                     "  [R] Steuerung starten\n"
+                     "  [P] Steuerung mit Live-Vorschau\n"
+                     "  [C] Systemcheck\n"
+                     "  [Q] Beenden\n"
+                     "> " << std::flush;
+        std::string command;
+        if (!std::getline(std::cin, command)) {
+            return;
+        }
+        if (command.empty()) {
+            continue;
+        }
+        try {
+            switch (command[0]) {
+            case 'e':
+            case 'E':
+                runEnablerMenu(setup);
+                break;
             case 'k':
             case 'K':
-                runCalibration(options);
+                runCalibration(options, setup);
+                break;
+            case 'v':
+            case 'V':
+                runLoop(options, setup, true, false);
                 break;
             case 'r':
             case 'R':
-                runLoop(options);
+                runLoop(options, setup, false, true);
+                break;
+            case 'p':
+            case 'P':
+                runLoop(options, setup, true, true);
                 break;
             case 'c':
             case 'C':
-                runCheck(options);
+                runCheck(options, setup);
                 break;
             case 'q':
             case 'Q':
@@ -501,7 +643,7 @@ void runMenu(const AppOptions& options) {
 
 int runApplication(const std::vector<std::string>& arguments) {
     AppOptions options;
-    enum class Command { Menu, Check, Calibrate, Run, Help } command = Command::Menu;
+    enum class Command { Menu, Check, Setup, Install, Calibrate, Run, Preview, Help } command = Command::Menu;
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const std::string& arg = arguments[i];
         auto nextValue = [&](const char* name) -> std::string {
@@ -512,10 +654,19 @@ int runApplication(const std::vector<std::string>& arguments) {
         };
         if (arg == "--check") {
             command = Command::Check;
+        } else if (arg == "--setup") {
+            command = Command::Setup;
+        } else if (arg == "--install") {
+            command = Command::Install;
+            options.installId = nextValue("--install");
         } else if (arg == "--calibrate") {
             command = Command::Calibrate;
         } else if (arg == "--run") {
             command = Command::Run;
+        } else if (arg == "--preview") {
+            command = Command::Preview;
+        } else if (arg == "--show-preview") {
+            options.showPreview = true;
         } else if (arg == "--help" || arg == "-h" || arg == "/?") {
             command = Command::Help;
         } else if (arg == "--config") {
@@ -533,19 +684,32 @@ int runApplication(const std::vector<std::string>& arguments) {
         }
     }
 
-    switch (command) {
-    case Command::Check:
-        return runCheck(options);
-    case Command::Calibrate:
-        return runCalibration(options);
-    case Command::Run:
-        return runLoop(options);
-    case Command::Help:
+    if (command == Command::Help) {
         printUsage();
         return 0;
-    case Command::Menu:
-        runMenu(options);
+    }
+    SetupManager setup(options.configDir);
+    setup.initialize();
+    switch (command) {
+    case Command::Check:
+        return runCheck(options, setup);
+    case Command::Setup:
+        setup.installSetupBundle();
         return 0;
+    case Command::Install:
+        setup.install(options.installId);
+        return 0;
+    case Command::Calibrate:
+        return runCalibration(options, setup);
+    case Command::Run:
+        return runLoop(options, setup, options.showPreview, true);
+    case Command::Preview:
+        return runLoop(options, setup, true, false);
+    case Command::Menu:
+        runMenu(options, setup);
+        return 0;
+    case Command::Help:
+        break;
     }
     return 1;
 }

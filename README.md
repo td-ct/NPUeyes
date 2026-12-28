@@ -1,9 +1,13 @@
 # NPUeyes
 
-Native C++20-Anwendung für energieeffizientes Eye-Tracking und Mimik-Steuerung über die eingebaute Webcam auf Intel-Core-Ultra-Notebooks mit NPU. Blickrichtung und Gesichtsmimik werden mit OpenVINO auf der NPU verarbeitet; Maus und Hotkeys gehen per `SendInput` an Windows, z. B. zur Media-Player-Steuerung. Wie das Schwesterprojekt [OpenVINO Workbench](https://github.com/td-ct/OpenVINO) benötigt die Laufzeit kein Python.
+Native C++20-Anwendung für energieeffizientes Eye-Tracking und Mimik-Steuerung über die eingebaute Webcam auf Intel-Core-Ultra-Notebooks mit NPU. Blickrichtung und Gesichtsmimik werden mit OpenVINO verarbeitet; Maus und Hotkeys gehen per `SendInput` an Windows, z. B. zur Media-Player-Steuerung. Wie das Schwesterprojekt [OpenVINO Workbench](https://github.com/td-ct/OpenVINO) benötigt die Laufzeit kein Python.
 
 ## Funktionen
 
+- Enabler-Menü für portable OpenVINO-Runtime, gepinnte Face-Modelle, VC Redistributable sowie NPU-/Grafiktreiber- und Windows-Update-Links
+- HTTPS-Downloads mit Allowlist, Redirect-Prüfung, Größenkontrolle und SHA-256; Installer zusätzlich mit Authenticode-Herausgeberprüfung und ausdrücklicher Bestätigung
+- Live-Vorschau mit Webcam, 478 Landmarks, Augen-/Mund-/Brauen-Konturen, Irisringen, Blickvektor, FPS, Konfidenz, Metriken und allen Mimik-Gesten
+- Separater Vorschau-Modus ohne Maus- oder Hotkey-Aktionen; optional Live-Bild während der aktiven Steuerung
 - 5-Punkt-Kalibrierung (4 Bildschirmecken + Kreuz im Zentrum) mit Fullscreen-Overlay, Fehlerbericht pro Punkt und gespeichertem Kalibrierungsprofil
 - Blickrichtungsschätzung aus der Iris-Position relativ zu den Augenwinkeln, geglättet mit One-Euro-Filter
 - Dwell-Bestätigung: Blick ruht auf einem Punkt, Blinzeln innerhalb des Bestätigungsfensters löst einen Linksklick aus („schauen und bestätigen“)
@@ -16,17 +20,30 @@ Native C++20-Anwendung für energieeffizientes Eye-Tracking und Mimik-Steuerung 
 
 ## Wichtiger Status
 
-Der plattformunabhängige Kern (`core/`) ist mit 15 Testgruppen abgedeckt (Mimik-Geometrie, Gesten-Erkennung, Blickrichtung, Kalibrierungs-Mathematik, Filter, State-Machine, Dwell, Konfigurations-Parsing, Profil-Roundtrip) und läuft in der CI auf Ubuntu und Windows. Die Windows-Anwendung (`apps/win32/`) ist noch **nicht auf dem Zielnotebook kompiliert und validiert** – siehe [docs/VERIFICATION.md](docs/VERIFICATION.md). Die benötigten Modelle werden **nicht mitgeliefert**; ihre Bezugsquellen und erwarteten Ein-/Ausgabeformate stehen in [docs/MODELS.md](docs/MODELS.md). Die Zungen-Erkennung ist bewusst nicht Teil des Landesmark-Modells und als Erweiterungspunkt vorgesehen (siehe Architektur-Doku).
+Der plattformunabhängige Kern (`core/`) ist mit 19 Testgruppen abgedeckt und läuft in der CI auf Ubuntu und Windows. Die Modellartefakte und ihre Graphsignaturen wurden geprüft und mit SHA-256 gepinnt; der tatsächliche C++-Engine-Adapter wurde mit OpenVINO 2026.3.1 auf CPU kompiliert und mit einem öffentlichen Testbild einschließlich annotierter Sichtprüfung ausgeführt. Die übrigen Windows-Module, die echten Enabler-Downloads, die Live-Anzeige und die NPU-Ausführung sind noch **nicht auf dem Zielnotebook validiert** – siehe [docs/VERIFICATION.md](docs/VERIFICATION.md). Modelle und Runtime werden nicht im Repository mitgeliefert, sondern auf ausdrückliche Bestätigung über den Enabler bereitgestellt. Die Zungen-Erkennung ist bewusst nicht Teil des Landmark-Modells und als Erweiterungspunkt vorgesehen.
 
 ## Schnellstart nach dem Windows-Build
 
 ```bat
-NPUeyes.exe --check
-NPUeyes.exe --calibrate
-NPUeyes.exe --run
+NPUeyes.exe
 ```
 
-Ohne Kommandozeilenargumente startet das interaktive Menü (`K` Kalibrierung, `R` Steuerung, `C` Systemcheck, `Q` Beenden). Vor dem ersten Lauf müssen die Modelle nach `models/` gelegt und in `config/models.json` eingetragen werden.
+Im Menü:
+
+1. **E → 1** für das Gesamt-Setup und Download bestätigen. Nach einer Runtime-Installation oder einem System-Installer die Anwendung neu starten.
+2. **V** für die Live-Vorschau ohne Aktionen. Hier werden Kamera, Tracking und Mimik ohne Kalibrierung sichtbar.
+3. **K** für die 5-Punkt-Kalibrierung.
+4. **P** für Steuerung mit Live-Bild oder **R** für Steuerung ohne Preview.
+
+Alternativ über die CLI:
+
+```bat
+NPUeyes.exe --setup
+NPUeyes.exe --check
+NPUeyes.exe --preview
+NPUeyes.exe --calibrate
+NPUeyes.exe --run --show-preview
+```
 
 ## Dokumentation
 
@@ -34,4 +51,5 @@ Ohne Kommandozeilenargumente startet das interaktive Menü (`K` Kalibrierung, `R
 - [Bedienung und Konfiguration](docs/USAGE.md)
 - [Architektur](docs/ARCHITECTURE.md)
 - [Modelle und Formate](docs/MODELS.md)
+- [Quellen und Sicherheit](docs/SOURCES-AND-SECURITY.md)
 - [Verifikation und bekannte Grenzen](docs/VERIFICATION.md)

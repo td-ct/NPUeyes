@@ -26,6 +26,20 @@
       "environment": [],
       "externalConsole": false,
       "preLaunchTask": "CMake: build x64-debug-full"
+    },
+    {
+      "name": "NPUeyes: Live-Vorschau (x64-debug-full)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/build/x64-debug-full/NPUeyes.exe",
+      "args": [
+        "--preview"
+      ],
+      "stopAtEntry": false,
+      "cwd": "${workspaceFolder}/out/build/x64-debug-full",
+      "environment": [],
+      "externalConsole": false,
+      "preLaunchTask": "CMake: build x64-debug-full"
     }
   ]
 }

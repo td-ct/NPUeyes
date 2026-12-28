@@ -10,28 +10,33 @@
 
 namespace npe::win {
 
+enum class LandmarkOutputUnits {
+    Normalized,
+    InputPixels
+};
+
 struct EngineModels {
-    std::filesystem::path faceDetection;  // optional OMZ-style detector
-    std::filesystem::path faceLandmarks;  // required: 478-landmark model incl. iris
-    std::string device = "NPU";           // preferred device, CPU fallback
-    float inputScale = 1.0F / 255.0F;     // landmark model input normalization
+    std::filesystem::path faceDetection;
+    std::filesystem::path faceLandmarks;
+    std::string device = "NPU";
+    float inputScale = 1.0F / 255.0F;
     float inputShift = 0.0F;
-    float detectorScale = 1.0F;           // detector input normalization
+    bool inputRgb = false;
+    LandmarkOutputUnits landmarkOutputUnits = LandmarkOutputUnits::Normalized;
+    float landmarkConfidence = 0.0F;
+    float detectorScale = 1.0F;
     float detectorShift = 0.0F;
+    bool detectorRgb = false;
     float detectorConfidence = 0.5F;
-    float cropMargin = 0.25F;             // face box enlargement for the landmark crop
+    float cropMargin = 0.25F;
 };
 
 struct EngineResult {
     bool faceFound = false;
-    npe::FaceLandmarks landmarks;  // pixel coordinates in the mirrored frame
+    npe::FaceLandmarks landmarks;
+    float confidence = 0.0F;
 };
 
-// OpenVINO inference for face detection (optional) and the 478-point
-// face landmark model. Runs on the NPU when available and falls back to
-// CPU otherwise. Model input layouts (NCHW/NHWC, dynamic input size) are
-// read from the compiled models; the expected output layouts are
-// documented in docs/MODELS.md.
 class Engine {
 public:
     explicit Engine(const EngineModels& models);

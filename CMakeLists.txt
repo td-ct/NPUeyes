@@ -12,13 +12,17 @@ option(NPE_WITH_OPENVINO "Build the Windows OpenVINO application" ${WIN32})
 add_library(npe_core STATIC
     core/src/actions.cpp
     core/src/calibration.cpp
+    core/src/dependency_catalog.cpp
+    core/src/download.cpp
     core/src/filter.cpp
     core/src/gaze.cpp
+    core/src/geometry.cpp
     core/src/gestures.cpp
     core/src/json.cpp
     core/src/landmarks.cpp
     core/src/mimic.cpp
     core/src/profile.cpp
+    core/src/sha256.cpp
 )
 
 target_include_directories(npe_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core/include)
@@ -39,10 +43,16 @@ if(WIN32 AND NPE_WITH_OPENVINO)
     add_executable(NPUeyes
         apps/win32/app.cpp
         apps/win32/camera.cpp
+        apps/win32/downloader.cpp
         apps/win32/engine.cpp
         apps/win32/input.cpp
         apps/win32/main.cpp
         apps/win32/overlay.cpp
+        apps/win32/preview.cpp
+        apps/win32/process.cpp
+        apps/win32/runtime.cpp
+        apps/win32/security.cpp
+        apps/win32/setup.cpp
         apps/win32/text.cpp
     )
 
@@ -54,9 +64,14 @@ if(WIN32 AND NPE_WITH_OPENVINO)
         mfplat
         mfreadwrite
         mfuuid
+        advapi32
+        crypt32
         gdi32
         ole32
+        shell32
         user32
+        winhttp
+        wintrust
     )
 
     if(MSVC)

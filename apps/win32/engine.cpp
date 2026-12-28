@@ -1,22 +1,21 @@
 #include "engine.hpp"
 
+#include <npe/geometry.hpp>
+
 #include <openvino/openvino.hpp>
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
 namespace npe::win {
 namespace {
 
-struct Rect {
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-};
+constexpr std::size_t kNoOutput = std::numeric_limits<std::size_t>::max();
+
+using Rect = npe::CropRegion;
 
 struct ModelInfo {
     ov::CompiledModel compiled;
@@ -24,7 +23,9 @@ struct ModelInfo {
     int inputWidth = 0;
     int inputHeight = 0;
     bool nhwc = false;
-    std::size_t outputSize = 0;
+    std::size_t outputCount = 0;
+    std::size_t outputIndex = 0;
+    std::size_t presenceOutputIndex = kNoOutput;
 };
 
 ModelInfo compileModel(ov::Core& core, const std::filesystem::path& path,
@@ -32,69 +33,92 @@ ModelInfo compileModel(ov::Core& core, const std::filesystem::path& path,
     if (!std::filesystem::is_regular_file(path)) {
         throw std::runtime_error("Model file not found: " + path.string());
     }
+    auto model = core.read_model(path.string());
+    if (model->inputs().size() != 1) {
+        throw std::runtime_error("Expected exactly one model input: " + path.string());
+    }
+    const auto input = model->input();
+    if (input.get_element_type() != ov::element::f32) {
+        throw std::runtime_error("The model requires an FP32 input: " + path.string());
+    }
+    auto shape = input.get_partial_shape();
+    if (shape.rank().is_dynamic() || shape.size() != 4) {
+        throw std::runtime_error("Expected a 4-dimensional model input: " + path.string());
+    }
+    shape[0] = 1;
+    for (std::size_t i = 1; i < 4; ++i) {
+        if (shape[i].is_dynamic()) {
+            throw std::runtime_error("Dynamic non-batch model dimensions are not supported: " +
+                                     path.string());
+        }
+    }
+    model->reshape(shape);
+
     ov::CompiledModel compiled;
     try {
-        compiled = core.compile_model(path.string(), preferredDevice);
+        compiled = core.compile_model(model, preferredDevice);
         usedDevice = preferredDevice;
     } catch (const std::exception&) {
         if (preferredDevice == "CPU") {
             throw;
         }
-        compiled = core.compile_model(path.string(), "CPU");
+        compiled = core.compile_model(model, "CPU");
         usedDevice = preferredDevice + " (unavailable, fell back to CPU)";
     }
 
     ModelInfo info;
     info.compiled = std::move(compiled);
     info.request = info.compiled.create_infer_request();
-    const auto input = info.compiled.input();
-    const auto shape = input.get_shape();
-    if (shape.size() != 4) {
-        throw std::runtime_error("Expected a 4-dimensional model input: " + path.string());
-    }
-    if (shape[1] == 3) {
+    const auto compiledInput = info.compiled.input();
+    const auto compiledShape = compiledInput.get_shape();
+    if (compiledShape[1] == 3) {
         info.nhwc = false;
-        info.inputHeight = static_cast<int>(shape[2]);
-        info.inputWidth = static_cast<int>(shape[3]);
-    } else if (shape[3] == 3) {
+        info.inputHeight = static_cast<int>(compiledShape[2]);
+        info.inputWidth = static_cast<int>(compiledShape[3]);
+    } else if (compiledShape[3] == 3) {
         info.nhwc = true;
-        info.inputHeight = static_cast<int>(shape[1]);
-        info.inputWidth = static_cast<int>(shape[2]);
+        info.inputHeight = static_cast<int>(compiledShape[1]);
+        info.inputWidth = static_cast<int>(compiledShape[2]);
     } else {
         throw std::runtime_error("Cannot determine channel axis of model input: " + path.string());
     }
-    info.outputSize = ov::shape_size(info.compiled.output().get_shape());
+    info.outputCount = info.compiled.outputs().size();
+    if (info.outputCount == 0) {
+        throw std::runtime_error("Model has no outputs: " + path.string());
+    }
     return info;
 }
 
-// Bilinear resize of a BGR24 crop into the model input tensor.
-void fillInputTensor(const CameraFrame& frame, const Rect& crop, const ModelInfo& info,
-                     float scale, float shift) {
+void fillInputTensor(const CameraFrame& frame, const Rect& crop, ModelInfo& info,
+                     float scale, float shift, bool rgb) {
     ov::Tensor tensor = info.request.get_input_tensor();
     float* data = tensor.data<float>();
     const int outW = info.inputWidth;
     const int outH = info.inputHeight;
     for (int y = 0; y < outH; ++y) {
         const double sourceY = crop.y + (static_cast<double>(y) + 0.5) * crop.height / outH - 0.5;
-        const int y0 = std::clamp(static_cast<int>(std::floor(sourceY)), 0, frame.height - 1);
-        const int y1 = std::clamp(y0 + 1, 0, frame.height - 1);
-        const double fy = std::clamp(sourceY - y0, 0.0, 1.0);
+        const int y0 = static_cast<int>(std::floor(sourceY));
+        const double fy = sourceY - y0;
         for (int x = 0; x < outW; ++x) {
             const double sourceX = crop.x + (static_cast<double>(x) + 0.5) * crop.width / outW - 0.5;
-            const int x0 = std::clamp(static_cast<int>(std::floor(sourceX)), 0, frame.width - 1);
-            const int x1 = std::clamp(x0 + 1, 0, frame.width - 1);
-            const double fx = std::clamp(sourceX - x0, 0.0, 1.0);
-
-            const std::uint8_t* p00 = frame.bgr.data() + (static_cast<std::size_t>(y0) * frame.width + x0) * 3;
-            const std::uint8_t* p01 = frame.bgr.data() + (static_cast<std::size_t>(y0) * frame.width + x1) * 3;
-            const std::uint8_t* p10 = frame.bgr.data() + (static_cast<std::size_t>(y1) * frame.width + x0) * 3;
-            const std::uint8_t* p11 = frame.bgr.data() + (static_cast<std::size_t>(y1) * frame.width + x1) * 3;
-
+            const int x0 = static_cast<int>(std::floor(sourceX));
+            const double fx = sourceX - x0;
+            const auto sample = [&](int px, int py, int channel) -> double {
+                if (px < 0 || py < 0 || px >= frame.width || py >= frame.height) {
+                    return 0.0;
+                }
+                return frame.bgr[(static_cast<std::size_t>(py) * frame.width + px) * 3 + channel];
+            };
             float channels[3];
             for (int c = 0; c < 3; ++c) {
-                const double top = p00[c] + (p01[c] - p00[c]) * fx;
-                const double bottom = p10[c] + (p11[c] - p10[c]) * fx;
+                const double top = sample(x0, y0, c) +
+                                   (sample(x0 + 1, y0, c) - sample(x0, y0, c)) * fx;
+                const double bottom = sample(x0, y0 + 1, c) +
+                                      (sample(x0 + 1, y0 + 1, c) - sample(x0, y0 + 1, c)) * fx;
                 channels[c] = static_cast<float>((top + (bottom - top) * fy) * scale + shift);
+            }
+            if (rgb) {
+                std::swap(channels[0], channels[2]);
             }
             const std::size_t pixel = static_cast<std::size_t>(y) * outW + x;
             if (info.nhwc) {
@@ -111,12 +135,7 @@ void fillInputTensor(const CameraFrame& frame, const Rect& crop, const ModelInfo
     }
 }
 
-Rect centerSquareCrop(const CameraFrame& frame) {
-    const int side = std::min(frame.width, frame.height);
-    return {(frame.width - side) / 2, (frame.height - side) / 2, side, side};
 }
-
-}  // namespace
 
 struct Engine::Impl {
     ov::Core core;
@@ -129,12 +148,12 @@ struct Engine::Impl {
 
     explicit Impl(const EngineModels& modelConfig) : models(modelConfig) {
         landmarks = compileModel(core, models.faceLandmarks, models.device, landmarkDeviceName);
-        if (landmarks.outputSize != npe::kLandmarkCount * 3 &&
-            landmarks.outputSize != npe::kLandmarkCount * 2) {
-            throw std::runtime_error(
-                "Landmark model must output 478 x/y(/z) values; got " +
-                std::to_string(landmarks.outputSize) +
-                " outputs. A 468-point model without iris refinement cannot be used for gaze.");
+        if (landmarks.outputCount > 1) {
+            landmarks.presenceOutputIndex = 1;
+        }
+        if (models.landmarkConfidence > 0.0F &&
+            landmarks.presenceOutputIndex == kNoOutput) {
+            throw std::runtime_error("landmarkConfidence requires a face-presence output");
         }
         if (!models.faceDetection.empty()) {
             detector = compileModel(core, models.faceDetection, models.device, detectorDeviceName);
@@ -142,71 +161,92 @@ struct Engine::Impl {
         }
     }
 
-    Rect detectFace(const CameraFrame& frame) {
+    Rect detectFace(const CameraFrame& frame, float& confidence) {
+        confidence = 0.0F;
         if (!hasDetector) {
-            return centerSquareCrop(frame);
+            return npe::centerSquareCrop(frame.width, frame.height);
         }
-        const Rect full{0, 0, frame.width, frame.height};
-        fillInputTensor(frame, full, detector, models.detectorScale, models.detectorShift);
+        const Rect full{0.0, 0.0, static_cast<double>(frame.width),
+                        static_cast<double>(frame.height)};
+        fillInputTensor(frame, full, detector, models.detectorScale, models.detectorShift,
+                        models.detectorRgb);
         detector.request.infer();
-        const ov::Tensor output = detector.request.get_output_tensor();
-        const float* data = output.data<float>();
-
-        // OMZ detection output: [1, 1, N, 7] rows of
-        // (image_id, label, confidence, x_min, y_min, x_max, y_max), normalized.
-        if (detector.outputSize % 7 != 0) {
+        const ov::Tensor output = detector.request.get_output_tensor(detector.outputIndex);
+        const std::size_t outputSize = output.get_size();
+        if (outputSize % 7 != 0) {
             throw std::runtime_error("Unsupported detector output layout (expected rows of 7)");
         }
-        const std::size_t rows = detector.outputSize / 7;
+        const float* data = output.data<float>();
+        const std::size_t rows = outputSize / 7;
         float bestConfidence = models.detectorConfidence;
         Rect best;
         bool found = false;
         for (std::size_t row = 0; row < rows; ++row) {
-            const float confidence = data[row * 7 + 2];
-            if (confidence <= bestConfidence) {
+            const float currentConfidence = data[row * 7 + 2];
+            if (currentConfidence <= bestConfidence) {
                 continue;
             }
-            const int x0 = static_cast<int>(data[row * 7 + 3] * frame.width);
-            const int y0 = static_cast<int>(data[row * 7 + 4] * frame.height);
-            const int x1 = static_cast<int>(data[row * 7 + 5] * frame.width);
-            const int y1 = static_cast<int>(data[row * 7 + 6] * frame.height);
+            const double x0 = data[row * 7 + 3] * frame.width;
+            const double y0 = data[row * 7 + 4] * frame.height;
+            const double x1 = data[row * 7 + 5] * frame.width;
+            const double y1 = data[row * 7 + 6] * frame.height;
             if (x1 <= x0 || y1 <= y0) {
                 continue;
             }
-            bestConfidence = confidence;
+            bestConfidence = currentConfidence;
             best = {x0, y0, x1 - x0, y1 - y0};
             found = true;
         }
         if (!found) {
             return {};
         }
-        const int marginX = static_cast<int>(best.width * models.cropMargin);
-        const int marginY = static_cast<int>(best.height * models.cropMargin);
-        Rect crop{best.x - marginX, best.y - marginY, best.width + 2 * marginX,
-                  best.height + 2 * marginY};
-        crop.x = std::clamp(crop.x, 0, frame.width - 1);
-        crop.y = std::clamp(crop.y, 0, frame.height - 1);
-        crop.width = std::clamp(crop.width, 1, frame.width - crop.x);
-        crop.height = std::clamp(crop.height, 1, frame.height - crop.y);
-        return crop;
+        confidence = bestConfidence;
+        return npe::squareCropFromDetection(best.x, best.y, best.x + best.width,
+                                            best.y + best.height, models.cropMargin);
     }
 
     EngineResult infer(const CameraFrame& frame) {
         EngineResult result;
-        const Rect crop = detectFace(frame);
-        if (crop.width <= 0 || crop.height <= 0) {
+        const Rect crop = detectFace(frame, result.confidence);
+        if (crop.width <= 0.0 || crop.height <= 0.0) {
             return result;
         }
-        fillInputTensor(frame, crop, landmarks, models.inputScale, models.inputShift);
+        fillInputTensor(frame, crop, landmarks, models.inputScale, models.inputShift,
+                        models.inputRgb);
         landmarks.request.infer();
-        const ov::Tensor output = landmarks.request.get_output_tensor();
+        const ov::Tensor output = landmarks.request.get_output_tensor(landmarks.outputIndex);
+        const std::size_t outputSize = output.get_size();
+        if (outputSize != npe::kLandmarkCount * 3 &&
+            outputSize != npe::kLandmarkCount * 2) {
+            throw std::runtime_error(
+                "Landmark model must output 478 x/y(/z) values. A 468-point model without iris refinement cannot be used for gaze.");
+        }
+        if (landmarks.presenceOutputIndex != kNoOutput) {
+            const ov::Tensor presence = landmarks.request.get_output_tensor(
+                landmarks.presenceOutputIndex);
+            if (presence.get_size() != 1) {
+                if (models.landmarkConfidence > 0.0F) {
+                    throw std::runtime_error("Face-presence output must contain exactly one logit");
+                }
+            } else {
+                const float logit = presence.data<float>()[0];
+                result.confidence = 1.0F / (1.0F + std::exp(-logit));
+                if (models.landmarkConfidence > 0.0F &&
+                    result.confidence < models.landmarkConfidence) {
+                    return result;
+                }
+            }
+        }
         const float* data = output.data<float>();
-
-        const std::size_t stride = landmarks.outputSize / npe::kLandmarkCount;
+        const std::size_t stride = outputSize / npe::kLandmarkCount;
+        const bool normalized = models.landmarkOutputUnits == LandmarkOutputUnits::Normalized;
+        const double scaleX = npe::landmarkAxisScale(crop.width, landmarks.inputWidth, normalized);
+        const double scaleY = npe::landmarkAxisScale(crop.height, landmarks.inputHeight, normalized);
         for (std::size_t i = 0; i < npe::kLandmarkCount; ++i) {
-            const float nx = data[i * stride];
-            const float ny = data[i * stride + 1];
-            result.landmarks[i] = {crop.x + nx * crop.width, crop.y + ny * crop.height};
+            const double x = data[i * stride];
+            const double y = data[i * stride + 1];
+            result.landmarks[i] = {static_cast<float>(crop.x + x * scaleX),
+                                   static_cast<float>(crop.y + y * scaleY)};
         }
         result.faceFound = true;
         return result;
@@ -243,4 +283,4 @@ std::string Engine::openVinoVersion() {
     return it != versions.end() ? it->second.buildNumber : "unknown";
 }
 
-}  // namespace npe::win
+}

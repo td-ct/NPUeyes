@@ -1,13 +1,18 @@
 #include <npe/actions.hpp>
 #include <npe/calibration.hpp>
+#include <npe/dependency_catalog.hpp>
+#include <npe/download.hpp>
 #include <npe/filter.hpp>
 #include <npe/gaze.hpp>
+#include <npe/geometry.hpp>
 #include <npe/json.hpp>
 #include <npe/landmarks.hpp>
 #include <npe/mimic.hpp>
 #include <npe/profile.hpp>
+#include <npe/sha256.hpp>
 
 #include <cmath>
+#include <filesystem>
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
@@ -467,6 +472,95 @@ void testProfileRoundtrip() {
     CHECK(threw);
 }
 
+void testEngineGeometry() {
+    const auto centered = npe::centerSquareCrop(1280, 720);
+    checkNear(centered.x, 280.0);
+    checkNear(centered.y, 0.0);
+    checkNear(centered.width, 720.0);
+    checkNear(centered.height, 720.0);
+
+    const auto crop = npe::squareCropFromDetection(100.0, 200.0, 300.0, 400.0, 0.25);
+    checkNear(crop.x, 50.0);
+    checkNear(crop.y, 150.0);
+    checkNear(crop.width, 300.0);
+    checkNear(crop.height, 300.0);
+    checkNear(npe::landmarkAxisScale(crop.width, 256, false), 300.0 / 256.0);
+    checkNear(npe::landmarkAxisScale(crop.width, 256, true), 300.0);
+
+    bool threw = false;
+    try {
+        npe::squareCropFromDetection(10.0, 10.0, 10.0, 20.0, 0.25);
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
+void testSha256() {
+    const std::string input = "abc";
+    CHECK(npe::sha256(input.data(), input.size()) ==
+          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(npe::isSha256("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    CHECK(!npe::isSha256("abc"));
+}
+
+void testDependencyCatalog() {
+    const std::filesystem::path manifest =
+        std::filesystem::path(NPE_SOURCE_DIR) / "config" / "dependencies.json";
+    const auto dependencies = npe::loadDependencyCatalog(manifest);
+    CHECK(dependencies.size() == 7);
+    const npe::Dependency* landmarks = nullptr;
+    const npe::Dependency* runtime = nullptr;
+    const npe::Dependency* redist = nullptr;
+    for (const auto& dependency : dependencies) {
+        if (dependency.id == "face-landmarks") landmarks = &dependency;
+        if (dependency.id == "openvino-runtime-archive") runtime = &dependency;
+        if (dependency.id == "vc-redist-x64") redist = &dependency;
+        CHECK(!dependency.id.empty());
+        CHECK(npe::isAllowedSourceUrl(dependency.landingPage));
+        if (!dependency.artifact.url.empty()) {
+            CHECK(npe::isAllowedSourceUrl(dependency.artifact.url));
+            CHECK(npe::isSha256(dependency.artifact.sha256));
+            CHECK(dependency.artifact.sizeBytes > 0);
+        }
+    }
+    CHECK(landmarks != nullptr && runtime != nullptr && redist != nullptr);
+    CHECK(landmarks->action == npe::InstallAction::Download);
+    CHECK(landmarks->artifact.sizeBytes == 4864717);
+    CHECK(landmarks->artifact.sha256 ==
+          "111795f8703cdeb6d0c68a9f3cc966a0f23f8786bb00f4577a11f461fc4276ac");
+    CHECK(landmarks->targetPath.filename() == "face-landmarks.onnx");
+    CHECK(runtime->action == npe::InstallAction::Extract);
+    CHECK(redist->action == npe::InstallAction::Installer);
+    CHECK(npe::toString(npe::DependencyScope::Portable) == "portable");
+    CHECK(npe::toString(npe::InstallAction::Download) == "download");
+}
+
+void testDownloadValidation() {
+    CHECK(npe::isAllowedSourceUrl(
+        "https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights/model.onnx"));
+    CHECK(npe::isAllowedSourceUrl("https://release-assets.githubusercontent.com/model.onnx?signature=x"));
+    CHECK(!npe::isAllowedSourceUrl("http://storage.openvinotoolkit.org/model.onnx"));
+    CHECK(!npe::isAllowedSourceUrl("https://example.com/model.onnx"));
+    CHECK(!npe::isAllowedSourceUrl("https://github.com/yakhyo/mediapipe-face-mesh-onnx/../model.onnx"));
+
+    const npe::DownloadRequest valid{
+        "https://storage.openvinotoolkit.org/model.onnx", "model.onnx",
+        "111795f8703cdeb6d0c68a9f3cc966a0f23f8786bb00f4577a11f461fc4276ac", 4864717};
+    npe::validateDownloadRequest(valid);
+    auto rejects = [](const npe::DownloadRequest& request) {
+        try {
+            npe::validateDownloadRequest(request);
+            return false;
+        } catch (const std::runtime_error&) {
+            return true;
+        }
+    };
+    CHECK(rejects({"https://example.com/model.onnx", "model.onnx", "", 0}));
+    CHECK(rejects({valid.url, "", "", 0}));
+    CHECK(rejects({valid.url, "model.onnx", "invalid", 0}));
+}
+
 void testJsonRoundtrip() {
     const npe::Json root = npe::Json::parse(R"({"a": [1, 2.5, "x", true, null], "b": {"c": -3}})");
     CHECK(root.isObject());
@@ -499,6 +593,10 @@ int main() {
         {"dwell confirm", testDwellConfirm},
         {"config parsing", testConfigParsing},
         {"profile roundtrip", testProfileRoundtrip},
+        {"engine geometry", testEngineGeometry},
+        {"sha256", testSha256},
+        {"dependency catalog", testDependencyCatalog},
+        {"download validation", testDownloadValidation},
         {"json roundtrip", testJsonRoundtrip},
     };
     int failures = 0;
