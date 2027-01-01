@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <conio.h>
+#include <cstdlib>
+#include <iostream>
 #include <stdexcept>
 
 namespace npe::win {
@@ -44,6 +47,60 @@ std::string lowercase(std::string value) {
         return static_cast<char>(std::tolower(c));
     });
     return value;
+}
+
+bool readConsoleLine(std::string& out) {
+    out.clear();
+    for (;;) {
+        const int ch = _getch();
+        if (ch == EOF || ch == 27) {  // EOF or Escape: back/abort
+            std::cout << '\n';
+            return false;
+        }
+        if (ch == '\r') {  // Enter finishes the line
+            std::cout << '\n';
+            return true;
+        }
+        if (ch == '\b') {  // Backspace edits the line
+            if (!out.empty()) {
+                out.pop_back();
+                std::cout << "\b \b" << std::flush;
+            }
+            continue;
+        }
+        if (ch == 0 || ch == 0xE0) {  // extended key: drop the scan code
+            _getch();
+            continue;
+        }
+        if (ch == 3) {  // Ctrl+C when console processed input is disabled
+            std::exit(130);
+        }
+        out.push_back(static_cast<char>(ch));
+        std::cout << static_cast<char>(ch) << std::flush;
+    }
+}
+
+bool readConsoleKey(char& out) {
+    for (;;) {
+        const int ch = _getch();
+        if (ch == EOF || ch == 27) {  // EOF or Escape: back/abort
+            std::cout << '\n';
+            return false;
+        }
+        if (ch == 0 || ch == 0xE0) {  // extended key: drop the scan code
+            _getch();
+            continue;
+        }
+        if (ch == '\r' || ch == '\n' || ch == '\b' || ch == '\t') {
+            continue;  // editing/confirm keys have no meaning here
+        }
+        if (ch == 3) {  // Ctrl+C when console processed input is disabled
+            std::exit(130);
+        }
+        out = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        std::cout << static_cast<char>(ch) << '\n' << std::flush;
+        return true;
+    }
 }
 
 }

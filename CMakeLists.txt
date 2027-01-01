@@ -46,6 +46,7 @@ if(WIN32 AND NPE_WITH_OPENVINO)
         apps/win32/downloader.cpp
         apps/win32/engine.cpp
         apps/win32/input.cpp
+        apps/win32/light.cpp
         apps/win32/main.cpp
         apps/win32/overlay.cpp
         apps/win32/preview.cpp
@@ -57,6 +58,7 @@ if(WIN32 AND NPE_WITH_OPENVINO)
     )
 
     target_include_directories(NPUeyes PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/apps/win32)
+    target_compile_definitions(NPUeyes PRIVATE UNICODE _UNICODE)
     target_link_libraries(NPUeyes PRIVATE
         npe_core
         openvino::runtime

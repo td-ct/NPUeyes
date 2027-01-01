@@ -111,6 +111,11 @@ bool TrackingPreview::closed() const {
     return closed_;
 }
 
+void TrackingPreview::setZoomLevel(double zoom) {
+    zoomLevel_ = std::clamp(zoom, 1.0, 4.0);
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void TrackingPreview::paint(HDC dc) {
     RECT client{};
     GetClientRect(hwnd_, &client);
@@ -219,8 +224,13 @@ void TrackingPreview::paintContent(HDC dc) {
             const Point2f center = midpoint(state_.engine.landmarks[kRightIrisCenter],
                                             state_.engine.landmarks[kLeftIrisCenter]);
             const POINT start = mapPoint(center);
-            const POINT end{start.x + static_cast<LONG>(state_.gaze.x * 120.0),
-                            start.y + static_cast<LONG>(state_.gaze.y * 120.0)};
+            // Clamp gaze to a sane display range. The raw iris offset is
+            // normalized by eye height (very small in pixels), so noise
+            // produces large values that would shoot the line off-screen.
+            const double gx = std::clamp(static_cast<double>(state_.gaze.x), -1.0, 1.0);
+            const double gy = std::clamp(static_cast<double>(state_.gaze.y), -1.0, 1.0);
+            const POINT end{start.x + static_cast<LONG>(gx * 100.0),
+                            start.y + static_cast<LONG>(gy * 100.0)};
             SelectObject(dc, gazePen);
             MoveToEx(dc, start.x, start.y, nullptr);
             LineTo(dc, end.x, end.y);
@@ -247,6 +257,8 @@ void TrackingPreview::paintContent(HDC dc) {
     text(dc, x, y, "Device: " + state_.device, muted);
     y += 22;
     text(dc, x, y, "FPS: " + number(state_.fps), white);
+    y += 22;
+    text(dc, x, y, "Zoom: " + number(state_.zoomLevel) + "x  (+/-)", white);
     y += 22;
     text(dc, x, y, state_.engine.faceFound ? "Gesicht: gefunden" : "Gesicht: nicht gefunden",
          state_.engine.faceFound ? green : RGB(255, 120, 100));

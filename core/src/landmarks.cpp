@@ -62,27 +62,29 @@ double leftEyeAspectRatio(const FaceLandmarks& face) {
 namespace {
 
 Point2f irisOffset(const FaceLandmarks& face, std::size_t outer, std::size_t inner,
-                   std::size_t top, std::size_t bottom, std::size_t irisCenter) {
+                   std::size_t irisCenter) {
+    // Reference point: midpoint of the eye corners.
     const Point2f cornerMid = midpoint(face[outer], face[inner]);
-    const double width = distance(face[outer], face[inner]);
-    const double height = verticalDistance(face[top], face[bottom]);
-    if (width <= 1e-6 || height <= 1e-6) {
+    // Normalize by inter-ocular distance instead of eye width/height.
+    // Eye dimensions change significantly with head rotation (foreshortening),
+    // which corrupted gaze values during calibration when the user turned
+    // their head toward a target. Inter-ocular distance is far more stable.
+    const double scale = interOcularDistance(face);
+    if (scale <= 1e-6) {
         return {0.0F, 0.0F};
     }
     const Point2f delta = face[irisCenter] - cornerMid;
-    return {static_cast<float>(delta.x / width), static_cast<float>(delta.y / height)};
+    return {static_cast<float>(delta.x / scale), static_cast<float>(delta.y / scale)};
 }
 
 }  // namespace
 
 Point2f rightIrisOffset(const FaceLandmarks& face) {
-    return irisOffset(face, kRightEyeOuter, kRightEyeInner, kRightEyeTop1, kRightEyeBottom1,
-                      kRightIrisCenter);
+    return irisOffset(face, kRightEyeOuter, kRightEyeInner, kRightIrisCenter);
 }
 
 Point2f leftIrisOffset(const FaceLandmarks& face) {
-    return irisOffset(face, kLeftEyeOuter, kLeftEyeInner, kLeftEyeTop1, kLeftEyeBottom1,
-                      kLeftIrisCenter);
+    return irisOffset(face, kLeftEyeOuter, kLeftEyeInner, kLeftIrisCenter);
 }
 
 double rightEyebrowRaise(const FaceLandmarks& face) {
@@ -105,6 +107,26 @@ double leftEyebrowRaise(const FaceLandmarks& face) {
     const double eyeY = meanEyeY(face[kLeftEyeTop0], face[kLeftEyeTop1], face[kLeftEyeBottom0],
                                  face[kLeftEyeBottom1]);
     return (eyeY - browY) / scale;
+}
+
+HeadPose estimateHeadPose(const FaceLandmarks& face) {
+    HeadPose pose;
+    const double scale = interOcularDistance(face);
+    if (scale <= 1e-6) {
+        return pose;
+    }
+    // Eye midpoint between the two inner corners (stable against expression).
+    const Point2f eyeMid = midpoint(face[kRightEyeInner], face[kLeftEyeInner]);
+    const Point2f nose = face[kNoseTip];
+    // Yaw: horizontal nose offset. In the mirrored selfie view, the nose
+    // moves image-right when the user turns their head to THEIR right.
+    pose.yaw = (static_cast<double>(nose.x) - static_cast<double>(eyeMid.x)) / scale;
+    // Pitch: vertical nose offset relative to the eye line. When the head
+    // tilts down, the nose drops below the eye line (larger y in image
+    // coordinates). Positive pitch = looking down.
+    pose.pitch = (static_cast<double>(nose.y) - static_cast<double>(eyeMid.y)) / scale;
+    pose.valid = true;
+    return pose;
 }
 
 }  // namespace lm

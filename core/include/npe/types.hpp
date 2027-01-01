@@ -52,6 +52,17 @@ struct GazeSample {
     bool valid = false;
 };
 
+// Coarse head pose estimated from face landmarks. Both values are
+// normalized by the inter-ocular distance so they are scale-invariant.
+// yaw:   positive = head turned to the user's right (image right in the
+//        mirrored selfie view), negative = turned left.
+// pitch: positive = head tilted down, negative = tilted up.
+struct HeadPose {
+    double yaw = 0.0;
+    double pitch = 0.0;
+    bool valid = false;
+};
+
 // A screen target in normalized screen coordinates ([0,1] x [0,1]).
 struct ScreenPoint {
     double x = 0.0;

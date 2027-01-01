@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "runtime": { "mouseMode": "off" },
+  "bindings": [
+    {
+      "gesture": "mouth_open",
+      "on_activate": { "type": "key_tap", "keys": ["K"] }
+    },
+    {
+      "gesture": "blink_left",
+      "on_activate": { "type": "key_tap", "keys": ["J"] }
+    },
+    {
+      "gesture": "blink_right",
+      "on_activate": { "type": "key_tap", "keys": ["L"] }
+    },
+    {
+      "gesture": "smile",
+      "on_activate": { "type": "key_tap", "keys": ["F"] }
+    },
+    {
+      "gesture": "shock",
+      "on_activate": { "type": "key_tap", "keys": ["ALT", "F4"] }
+    },
+    {
+      "gesture": "gaze_north",
+      "on_activate": { "type": "key_tap", "keys": ["UP"] }
+    },
+    {
+      "gesture": "gaze_south",
+      "on_activate": { "type": "key_tap", "keys": ["DOWN"] }
+    },
+    {
+      "gesture": "gaze_east",
+      "on_activate": { "type": "key_tap", "keys": ["SHIFT", "N"] }
+    },
+    {
+      "gesture": "gaze_west",
+      "on_activate": { "type": "key_tap", "keys": ["SHIFT", "P"] }
+    },
+    {
+      "gesture": "head_east",
+      "on_activate": { "type": "key_tap", "keys": ["RIGHT"] }
+    },
+    {
+      "gesture": "head_west",
+      "on_activate": { "type": "key_tap", "keys": ["LEFT"] }
+    },
+    {
+      "gesture": "head_south",
+      "on_activate": { "type": "key_tap", "keys": ["M"] }
+    },
+    {
+      "gesture": "head_north",
+      "on_activate": { "type": "key_tap", "keys": ["C"] }
+    }
+  ]
+}

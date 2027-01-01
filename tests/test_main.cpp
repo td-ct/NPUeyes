@@ -381,7 +381,7 @@ void testConfigParsing() {
     const std::string gesturesJson = R"({
         "thresholds": { "blinkEarRatio": 0.6, "browRaise": 0.5 },
         "timing": { "activateMs": 150, "dwellMs": 900 },
-        "runtime": { "mouseFollowGaze": true }
+        "runtime": { "mouseMode": "eye" }
     })";
     npe::NpeConfig config = npe::parseGesturesConfig(gesturesJson);
     checkNear(config.thresholds.blinkEarRatio, 0.6);
@@ -390,7 +390,7 @@ void testConfigParsing() {
     CHECK(config.timing.activateMs == 150);
     CHECK(config.timing.dwellMs == 900);
     CHECK(config.timing.releaseMs == 250);  // default preserved
-    CHECK(config.mouseFollowGaze);
+    CHECK(config.mouseMode == npe::MouseMode::Eye);
 
     const std::string hotkeysJson = R"({
         "bindings": [
@@ -575,6 +575,63 @@ void testJsonRoundtrip() {
     checkNear(reparsed.at("b").at("c").numberValue(), -3.0);
 }
 
+void testHeadPoseCalibrationTargets() {
+    const std::vector<npe::ScreenPoint> targets = npe::headPoseCalibrationTargets(0.30);
+    CHECK(targets.size() == 4);
+    // Each cross sits on a diagonal, 30% away from the screen center.
+    const double offset = 0.30 / std::sqrt(2.0);
+    checkNear(targets[0].x, 0.5 - offset, 1e-9);
+    checkNear(targets[0].y, 0.5 - offset, 1e-9);
+    checkNear(targets[1].x, 0.5 + offset, 1e-9);
+    checkNear(targets[1].y, 0.5 - offset, 1e-9);
+    checkNear(targets[2].x, 0.5 - offset, 1e-9);
+    checkNear(targets[2].y, 0.5 + offset, 1e-9);
+    checkNear(targets[3].x, 0.5 + offset, 1e-9);
+    checkNear(targets[3].y, 0.5 + offset, 1e-9);
+    for (const npe::ScreenPoint& target : targets) {
+        const double dx = target.x - 0.5;
+        const double dy = target.y - 0.5;
+        checkNear(std::sqrt(dx * dx + dy * dy), 0.30, 1e-9);
+    }
+}
+
+void testPoseMappingBlend() {
+    npe::CalibrationProfile profile;
+    profile.mapping.coefficients = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+    profile.mapping.valid = true;
+
+    // Fallback: no pose calibrations -> base mapping.
+    const npe::HeadPose somePose{0.1, 0.1, true};
+    checkNear(npe::mappingForHeadPose(profile, somePose).coefficients[0], 1.0, 1e-9);
+
+    // Two pose calibrations with distinct mappings.
+    npe::PoseCalibration left;
+    left.headPose = {-0.2, 0.0, true};
+    left.mapping.coefficients = {2.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+    left.mapping.valid = true;
+    npe::PoseCalibration right;
+    right.headPose = {0.2, 0.0, true};
+    right.mapping.coefficients = {4.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+    right.mapping.valid = true;
+    profile.poseMappings = {left, right};
+
+    // Exact pose match dominates the blend.
+    const npe::GazeMapping atLeft = npe::mappingForHeadPose(profile, left.headPose);
+    checkNear(atLeft.coefficients[0], 2.0, 0.01);
+    CHECK(atLeft.coefficients[0] < 2.5);
+    const npe::GazeMapping atRight = npe::mappingForHeadPose(profile, right.headPose);
+    checkNear(atRight.coefficients[0], 4.0, 0.01);
+    CHECK(atRight.coefficients[0] > 3.5);
+
+    // Midpoint between both poses: symmetric weights -> exact average.
+    const npe::HeadPose mid{0.0, 0.0, true};
+    checkNear(npe::mappingForHeadPose(profile, mid).coefficients[0], 3.0, 1e-9);
+
+    // Invalid pose falls back to the base mapping.
+    const npe::HeadPose invalidPose;
+    checkNear(npe::mappingForHeadPose(profile, invalidPose).coefficients[0], 1.0, 1e-9);
+}
+
 }  // namespace
 
 int main() {
@@ -588,6 +645,8 @@ int main() {
         {"gaze estimation", testGazeEstimation},
         {"calibration recovery", testCalibrationRecovery},
         {"calibration residuals and failure", testCalibrationResidualsAndFailure},
+        {"head pose calibration targets", testHeadPoseCalibrationTargets},
+        {"pose mapping blend", testPoseMappingBlend},
         {"filters", testFilters},
         {"gesture state machine", testGestureStateMachine},
         {"dwell confirm", testDwellConfirm},

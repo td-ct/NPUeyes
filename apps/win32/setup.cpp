@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "enabler.hpp"
+#include "text.hpp"
 
 namespace npe::win {
 namespace {
@@ -144,11 +145,11 @@ const Dependency& SetupManager::findDependency(const std::string& id) const {
 
 bool SetupManager::confirm(const std::string& message) const {
     std::cout << message << " [y/N] " << std::flush;
-    std::string answer;
-    if (!std::getline(std::cin, answer)) {
-        return false;
+    char answer = 0;
+    if (!readConsoleKey(answer)) {
+        return false;  // Esc/EOF = Nein
     }
-    return answer == "y" || answer == "Y" || answer == "j" || answer == "J";
+    return answer == 'y' || answer == 'j';
 }
 
 void SetupManager::installInternal(const Dependency& dependency, bool ask) {

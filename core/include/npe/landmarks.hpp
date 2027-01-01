@@ -82,4 +82,10 @@ Point2f leftIrisOffset(const FaceLandmarks& face);
 double rightEyebrowRaise(const FaceLandmarks& face);
 double leftEyebrowRaise(const FaceLandmarks& face);
 
+// Coarse head pose from landmark geometry. Yaw is the horizontal nose
+// offset from the eye midpoint; pitch is the vertical nose offset.
+// Both normalized by inter-ocular distance. Not a full solvePnP pose --
+// sufficient for 8-direction head gestures.
+HeadPose estimateHeadPose(const FaceLandmarks& face);
+
 }

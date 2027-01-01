@@ -31,10 +31,25 @@ struct EngineModels {
     float cropMargin = 0.25F;
 };
 
+// One face detected by the detector model, in pixel coordinates
+// (top-left origin) of the camera frame.
+struct DetectedFace {
+    double x = 0.0;
+    double y = 0.0;
+    double width = 0.0;
+    double height = 0.0;
+    float confidence = 0.0F;
+};
+
 struct EngineResult {
     bool faceFound = false;
     npe::FaceLandmarks landmarks;
     float confidence = 0.0F;
+    // All OTHER faces detected in the same frame (everything except the
+    // tracked nearest person). Currently UNUSED: tracking always follows
+    // only the nearest (largest) face. The detections are stored here for
+    // future multi-person features; nothing reads this field yet.
+    std::vector<DetectedFace> otherFaces;
 };
 
 class Engine {

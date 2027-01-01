@@ -32,6 +32,38 @@
     {
       "gesture": "shock",
       "on_activate": { "type": "key_tap", "keys": ["MEDIA_STOP"] }
+    },
+    {
+      "gesture": "gaze_east",
+      "on_activate": { "type": "none" }
+    },
+    {
+      "gesture": "gaze_west",
+      "on_activate": { "type": "none" }
+    },
+    {
+      "gesture": "gaze_north",
+      "on_activate": { "type": "none" }
+    },
+    {
+      "gesture": "gaze_south",
+      "on_activate": { "type": "none" }
+    },
+    {
+      "gesture": "head_east",
+      "on_activate": { "type": "none" }
+    },
+    {
+      "gesture": "head_west",
+      "on_activate": { "type": "none" }
+    },
+    {
+      "gesture": "head_north",
+      "on_activate": { "type": "none" }
+    },
+    {
+      "gesture": "head_south",
+      "on_activate": { "type": "none" }
     }
   ]
 }

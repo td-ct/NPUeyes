@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "runtime": { "mouseMode": "eye" },
+  "bindings": [
+    {
+      "gesture": "blink_both",
+      "on_activate": { "type": "mouse_click", "button": "left" }
+    },
+    {
+      "gesture": "blink_right",
+      "on_activate": { "type": "mouse_click", "button": "right" }
+    },
+    {
+      "gesture": "blink_left",
+      "on_activate": { "type": "mouse_click", "button": "middle" }
+    },
+    {
+      "gesture": "mouth_open",
+      "on_activate": { "type": "key_tap", "keys": ["VOLUME_MUTE"] }
+    },
+    {
+      "gesture": "mouth_corner_left",
+      "on_activate": { "type": "key_tap", "keys": ["VOLUME_DOWN"] }
+    },
+    {
+      "gesture": "mouth_corner_right",
+      "on_activate": { "type": "key_tap", "keys": ["VOLUME_UP"] }
+    },
+    {
+      "gesture": "smile",
+      "on_activate": { "type": "key_tap", "keys": ["WIN", "D"] }
+    },
+    {
+      "gesture": "eyebrows_up",
+      "on_activate": { "type": "key_tap", "keys": ["WIN", "TAB"] }
+    },
+    {
+      "gesture": "shock",
+      "on_activate": { "type": "key_tap", "keys": ["ALT", "F4"] }
+    },
+    {
+      "gesture": "head_east",
+      "on_activate": { "type": "key_tap", "keys": ["CTRL", "WIN", "RIGHT"] }
+    },
+    {
+      "gesture": "head_west",
+      "on_activate": { "type": "key_tap", "keys": ["CTRL", "WIN", "LEFT"] }
+    },
+    {
+      "gesture": "head_south",
+      "on_activate": { "type": "key_tap", "keys": ["ALT", "TAB"] }
+    }
+  ]
+}

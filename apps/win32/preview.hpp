@@ -26,6 +26,7 @@ struct PreviewState {
     double fps = 0.0;
     std::string device;
     bool actionsEnabled = false;
+    double zoomLevel = 1.0;
 };
 
 class TrackingPreview {
@@ -40,6 +41,11 @@ public:
     bool pumpMessages();
     bool closed() const;
 
+    // Digital zoom level, adjustable with +/- keys while the preview is
+    // focused. 1.0 = full frame, higher = cropped/zoomed center region.
+    double zoomLevel() const { return zoomLevel_; }
+    void setZoomLevel(double zoom);
+
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 
 private:
@@ -51,6 +57,7 @@ private:
     std::vector<std::uint8_t> bgra_;
     bool closed_ = false;
     bool visible_ = false;
+    double zoomLevel_ = 1.0;
 };
 
 }

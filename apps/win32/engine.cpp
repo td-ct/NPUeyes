@@ -1,3 +1,4 @@
+#define NOMINMAX
 #include "engine.hpp"
 
 #include <npe/geometry.hpp>
@@ -161,8 +162,15 @@ struct Engine::Impl {
         }
     }
 
-    Rect detectFace(const CameraFrame& frame, float& confidence) {
+    // Detects ALL faces above the confidence threshold. Tracking follows
+    // only the NEAREST person (largest face box = closest to the camera);
+    // every other detection is returned via otherFaces and is currently
+    // unused. A simple IoU suppression removes duplicate boxes of the
+    // same face first.
+    Rect detectFace(const CameraFrame& frame, float& confidence,
+                    std::vector<DetectedFace>& otherFaces) {
         confidence = 0.0F;
+        otherFaces.clear();
         if (!hasDetector) {
             return npe::centerSquareCrop(frame.width, frame.height);
         }
@@ -178,12 +186,10 @@ struct Engine::Impl {
         }
         const float* data = output.data<float>();
         const std::size_t rows = outputSize / 7;
-        float bestConfidence = models.detectorConfidence;
-        Rect best;
-        bool found = false;
+        std::vector<DetectedFace> faces;
         for (std::size_t row = 0; row < rows; ++row) {
             const float currentConfidence = data[row * 7 + 2];
-            if (currentConfidence <= bestConfidence) {
+            if (currentConfidence <= models.detectorConfidence) {
                 continue;
             }
             const double x0 = data[row * 7 + 3] * frame.width;
@@ -193,21 +199,61 @@ struct Engine::Impl {
             if (x1 <= x0 || y1 <= y0) {
                 continue;
             }
-            bestConfidence = currentConfidence;
-            best = {x0, y0, x1 - x0, y1 - y0};
-            found = true;
+            faces.push_back({x0, y0, x1 - x0, y1 - y0, currentConfidence});
         }
-        if (!found) {
+        if (faces.empty()) {
             return {};
         }
-        confidence = bestConfidence;
-        return npe::squareCropFromDetection(best.x, best.y, best.x + best.width,
-                                            best.y + best.height, models.cropMargin);
+        // Suppress duplicate boxes of the same face (highest confidence wins).
+        std::sort(faces.begin(), faces.end(),
+                  [](const DetectedFace& a, const DetectedFace& b) {
+                      return a.confidence > b.confidence;
+                  });
+        std::vector<DetectedFace> unique;
+        for (const DetectedFace& face : faces) {
+            bool duplicate = false;
+            for (const DetectedFace& kept : unique) {
+                const double ix = std::max(0.0, std::min(face.x + face.width, kept.x + kept.width) -
+                                                   std::max(face.x, kept.x));
+                const double iy = std::max(0.0, std::min(face.y + face.height, kept.y + kept.height) -
+                                                   std::max(face.y, kept.y));
+                const double intersection = ix * iy;
+                const double unionArea = face.width * face.height + kept.width * kept.height -
+                                          intersection;
+                if (unionArea > 0.0 && intersection / unionArea > 0.5) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) {
+                unique.push_back(face);
+            }
+        }
+        // Nearest person = largest face area; ties broken by confidence.
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < unique.size(); ++i) {
+            const double area = unique[i].width * unique[i].height;
+            const double bestArea = unique[best].width * unique[best].height;
+            if (area > bestArea ||
+                (area == bestArea && unique[i].confidence > unique[best].confidence)) {
+                best = i;
+            }
+        }
+        for (std::size_t i = 0; i < unique.size(); ++i) {
+            if (i != best) {
+                otherFaces.push_back(unique[i]);
+            }
+        }
+        confidence = unique[best].confidence;
+        const DetectedFace& nearest = unique[best];
+        return npe::squareCropFromDetection(nearest.x, nearest.y,
+                                            nearest.x + nearest.width,
+                                            nearest.y + nearest.height, models.cropMargin);
     }
 
     EngineResult infer(const CameraFrame& frame) {
         EngineResult result;
-        const Rect crop = detectFace(frame, result.confidence);
+        const Rect crop = detectFace(frame, result.confidence, result.otherFaces);
         if (crop.width <= 0.0 || crop.height <= 0.0) {
             return result;
         }

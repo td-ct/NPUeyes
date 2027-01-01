@@ -10,7 +10,9 @@
     "browRaise": 0.42,
     "wideEarRatio": 1.15,
     "neutralMouthWidth": 0.95,
-    "baselineEar": 0.3
+    "baselineEar": 0.3,
+    "gazeDirectionThreshold": 0.15,
+    "headDirectionThreshold": 0.08
   },
   "timing": {
     "activateMs": 120,
@@ -21,6 +23,7 @@
     "dwellRadius": 0.08
   },
   "runtime": {
-    "mouseFollowGaze": false
+    "mouseMode": "off",
+    "zoomLevel": 1.0
   }
 }
